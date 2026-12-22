@@ -149,7 +149,7 @@
   <h2>Tools</h2>
   <button data-v="an">Analysis<small>Best moves, ratings, checkmates</small></button>
   <button data-v="scan">Scan a board<small>Turn a photo into a position</small></button>
-  <button data-v="follow">Games<small>Open a game by its number, or watch live pros</small></button>
+  <button data-v="follow">Games<small>Watch a game by its number, or live pros</small></button>
   <div class="end">
     <div class="themes" id="themes" role="group" aria-label="Colours"><button data-t="blue" style="background:#2f5f9f">Blue</button><button data-t="grey" style="background:#5f5e5a">Grey</button><button data-t="purple" style="background:#6b4fa8">Purple</button></div>
     <button id="soundBtn"></button>
@@ -194,7 +194,7 @@
 </section>
 
 <section class="view" id="vFollow">
-  <form class="card" id="fForm"><label for="fInput">Type a chess.com game number. Live games open once they finish. A copied PGN works too.</label><input type="text" id="fInput" placeholder="190383182302" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"><button class="primary">Open</button><p id="fMsg" role="status"></p><a id="fOpen" class="file" hidden>See it on chess.com</a></form>
+  <form class="card" id="fForm"><label for="fInput">Type a chess.com game number to watch it. A copied PGN works too.</label><input type="text" id="fInput" placeholder="190383182302" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"><button class="primary">Open</button><p id="fMsg" role="status"></p><a id="fOpen" class="file" hidden>Watch it live</a></form>
   <div class="card evBox"><h3>Live pro events, from Lichess</h3><div id="events"></div></div>
 </section>
 
@@ -1364,7 +1364,7 @@ async function openChesscom(id){
       const m = String(e.message || e), code = (m.match(/HTTP (\d+)/) || [])[1], no = code === "403" || code === "429";
       if (native && !me.ok && !no && code) me.wait = true; // chess.com only hands out finished games, so a running one looks like a wrong number
       if (!alive()) return false;
-      if (me.wait && !no) { followMsg(`chess.com only gives out a game once it's over. If this one is still being played, keep this screen open and it loads by itself, with every move rated. If it already ended, check the number. (Answer ${code || "none"})`); $("fOpen").hidden = false; return "wait"; }
+      if (me.wait && !no) { followMsg(`Still being played? Tap Watch it live. Come back here when it ends, and the game opens with every move rated. If it's already over, check the number. (Answer ${code || "none"})`); $("fOpen").hidden = false; return "wait"; }
       const why = !native ? "Opening chess.com games by number works in the iPhone app. Browsers block it." : no ? "chess.com refused to send the game. Open it on chess.com, tap Share, copy the PGN and paste it here." : "Couldn't get an answer from chess.com. Check your connection and try again.";
       if (me.wait) { followMsg(why, true); return false; }
       throw new Error(why);
