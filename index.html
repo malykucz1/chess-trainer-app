@@ -149,7 +149,7 @@
   <h2>Tools</h2>
   <button data-v="an">Analysis<small>Best moves, ratings, checkmates</small></button>
   <button data-v="scan">Scan a board<small>Turn a photo into a position</small></button>
-  <button data-v="follow">Games<small>Watch a game by its number, or live pros</small></button>
+  <button data-v="follow">Games<small>Open a game by its number, or watch live pros</small></button>
   <div class="end">
     <div class="themes" id="themes" role="group" aria-label="Colours"><button data-t="blue" style="background:#2f5f9f">Blue</button><button data-t="grey" style="background:#5f5e5a">Grey</button><button data-t="purple" style="background:#6b4fa8">Purple</button></div>
     <button id="soundBtn"></button>
@@ -194,7 +194,7 @@
 </section>
 
 <section class="view" id="vFollow">
-  <form class="card" id="fForm"><label for="fInput">Type the number from a chess.com game link to watch it. A copied PGN works too.</label><input type="text" id="fInput" placeholder="190383182302" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"><button class="primary">Watch</button><p id="fMsg" role="status"></p><a id="fOpen" class="file" hidden>Watch it on chess.com</a></form>
+  <form class="card" id="fForm"><label for="fInput">Type a chess.com game number. Live games open once they finish. A copied PGN works too.</label><input type="text" id="fInput" placeholder="190383182302" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"><button class="primary">Open</button><p id="fMsg" role="status"></p><a id="fOpen" class="file" hidden>See it on chess.com</a></form>
   <div class="card evBox"><h3>Live pro events, from Lichess</h3><div id="events"></div></div>
 </section>
 
@@ -1337,7 +1337,7 @@ function tcnMoves(s){ // chess.com packs each move into two characters
   }
   return out;
 }
-let follow = null; // {tick, timer}
+let follow = null; // {timer, ok, wait}; wait: a chess.com game that isn't available yet
 function stopFollow(){ if (follow) { clearTimeout(follow.timer); follow = null; } }
 function showGame(nodes, src, orient){ // first load, or an update of the same live game
   const same = A.source && A.source.id === src.id && A.game, atEnd = same && A.nodes === A.game && A.ply === A.game.length - 1, grew = same && nodes.length > A.game.length;
@@ -1353,14 +1353,24 @@ function startFollow(load, every){ // load() resolves to true while the game is 
   const tick = async () => {
     let more = true;
     try { more = await load(() => follow === me); fails = 0; } catch (e) { if (!me.ok) throw e; if (++fails > 20 || /HTTP (403|429)/.test(e.message || e)) { more = false; if (follow === me && A.source) { A.source.live = false; A.source.title += " (updates stopped)"; renderAn(); } } }
-    me.ok = true; if (follow === me && more) me.timer = setTimeout(tick, every);
+    me.ok = true; if (follow === me && more) me.timer = setTimeout(tick, more === "wait" ? 30000 : every);
   };
   return tick();
 }
 async function openChesscom(id){
   await startFollow(async alive => {
-    let d; try { d = JSON.parse(await getText("https://www.chess.com/callback/live/game/" + id)); } catch (e) { throw new Error(native ? /HTTP (403|429)/.test(e.message || e) ? "chess.com refused to send the game. Open it on chess.com, tap Share, copy the PGN and paste it here." : "chess.com didn't send that game. Check the number and your connection." : "Opening chess.com games by number works in the iPhone app. Browsers block it."); }
+    const me = follow; if (me.wait && view !== "follow") return "wait"; // don't replace what they're looking at now
+    let d; try { d = JSON.parse(await getText("https://www.chess.com/callback/live/game/" + id)); } catch (e) {
+      const m = String(e.message || e), code = (m.match(/HTTP (\d+)/) || [])[1], no = code === "403" || code === "429";
+      if (native && !me.ok && !no && code) me.wait = true; // chess.com only hands out finished games, so a running one looks like a wrong number
+      if (!alive()) return false;
+      if (me.wait && !no) { followMsg(`chess.com only gives out a game once it's over. If this one is still being played, keep this screen open and it loads by itself, with every move rated. If it already ended, check the number. (Answer ${code || "none"})`); $("fOpen").hidden = false; return "wait"; }
+      const why = !native ? "Opening chess.com games by number works in the iPhone app. Browsers block it." : no ? "chess.com refused to send the game. Open it on chess.com, tap Share, copy the PGN and paste it here." : "Couldn't get an answer from chess.com. Check your connection and try again.";
+      if (me.wait) { followMsg(why, true); return false; }
+      throw new Error(why);
+    }
     if (!alive()) return false;
+    if (me.wait) { me.wait = false; followMsg(""); $("fOpen").hidden = true; }
     const g = d.game; if (!g || !g.moveList && !g.pgnHeaders) throw new Error("chess.com has no game with that number.");
     if (g.type && g.type !== "chess") throw new Error("That's a chess variant. Only normal chess works here.");
     const h = g.pgnHeaders || {}, ps = Object.values(d.players || {}), who = c => { const p = ps.find(p => p.color === c) || {}; return {t: p.chessTitle || p.title || "", n: p.username || h[c === "white" ? "White" : "Black"] || c, r: p.rating}; }, w = who("white"), b = who("black"), live = g.isFinished === false;
@@ -1376,15 +1386,15 @@ const pgnTitle = p => { const f = c => [pgnTag(p, c + "Title"), pgnTag(p, c)].fi
 const followMsg = (t, bad) => { $("fMsg").textContent = t; $("fMsg").className = bad ? "bad" : "muted"; };
 $("fForm").onsubmit = async e => {
   e.preventDefault(); const v = $("fInput").value.trim(); if (!v) return;
-  followMsg("Opening…"); $("fOpen").hidden = true; let id;
+  stopFollow(); followMsg("Opening…"); $("fOpen").hidden = true; let id;
   try {
     id = v.match(/^\s*(\d{6,})\s*$/) || v.match(/chess\.com\/.*?(\d{6,})/);
-    if (id) await openChesscom(id[1]);
+    if (id) { $("fOpen").href = "https://www.chess.com/game/live/" + id[1]; await openChesscom(id[1]); if (follow && follow.wait) return; }
     else if (/^[pnbrqk1-8\/]+ [wb] /i.test(v)) { new Chess(v); stopFollow(); anLoad([{fen: v}], 0); }
     else { const n = pgnNodes(v); if (n.length < 2) throw 0; stopFollow(); anLoad(n, 0, {id: "pgn" + Date.now(), title: pgnTag(v, "White") ? pgnTitle(v) : "Pasted game"}); }
     followMsg("");
   } catch (err) { stopFollow(); followMsg(err && err.message && /chess\.com|variant|iPhone/.test(err.message) ? err.message : "I couldn't read that. Paste a chess.com game number or link, a PGN, or a FEN.", true);
-    if (id) { $("fOpen").href = "https://www.chess.com/game/live/" + id[1]; $("fOpen").hidden = false; } }
+    $("fOpen").hidden = !id; }
 };
 async function loadEvents(){
   $("events").innerHTML = `<p class="muted">Loading live events…</p>`;
