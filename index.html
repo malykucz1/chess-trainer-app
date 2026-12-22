@@ -945,7 +945,7 @@ const Eng = {
 const A = {
   nodes: [{fen: START_FEN}], ply: 0, orient: "w", arrows: true,
   game: null,     // the loaded game, so you can try your own moves and go back
-  source: null,   // {kind, id, title, live, locked}
+  source: null,   // {id, title, live, hold}; hold: the engine stays this many half-moves behind a live game
   evals: new Map(), extra: new Map(), defences: null,
 };
 const curFen = () => A.nodes[A.ply].fen;
@@ -1067,9 +1067,19 @@ function buildProbes(fen, e, x){ // captures that look free but aren't
       x.traps.push({san: m.san, uci: l.pv[0], bait: c.san, line: v.over ? "" : numbered(c.after, pvSans(c.after, v.lines[0].pv, 7)), mate: !v.over && v.lines[0].mate}); }});
   }
 }
+// Between untitled players the engine runs 2 moves behind, or anyone could get help with a game they're playing.
+const HOLD = 4;
+function heldFrom(){ // index of the first position the engine must leave alone for now
+  const s = A.source; if (!s || !s.live || !s.hold || !A.game) return Infinity;
+  const h = new Set(A.game.slice(Math.max(1, A.game.length - s.hold)).map(n => fkey(n.fen))), i = A.nodes.findIndex(n => h.has(fkey(n.fen)));
+  return i < 0 ? Infinity : i;
+}
+const edge = () => Math.max(0, A.game.length - 1 - (A.source.live && A.source.hold || 0)); // where the board sits while following
 function nextJob(){
-  if (view !== "an" || Eng.failed || (A.source && A.source.locked)) return null;
+  if (view !== "an" || Eng.failed) return null;
+  const hf = heldFrom(), rest = () => { for (const n of A.nodes.slice(0, hf)) if (!evalOf(n.fen)) return quick(n.fen, 2, 400); return null; };
   const fen = curFen(), e = evalOf(fen), quick = (f, multi, ms) => ({fen: f, ms, multi, done: j => { saveEval(f, j, false); if (!evalOf(f) && !j.stopped) A.evals.set(fkey(f), {lines: [{cp: 0, pv: [new Chess(f).moves({verbose: true})[0].lan]}], depth: 0}); }});
+  if (A.ply >= hf) return rest();
   if (!e) return quick(fen, 3, 450);
   const d = A.defences;
   if (d && d.next < d.replies.length) { const r = d.replies[d.next]; if (evalOf(r.after)) { d.next++; return nextJob(); } return quick(r.after, 1, 200); }
@@ -1087,8 +1097,7 @@ function nextJob(){
     if (!x.probes) buildProbes(fen, e, x);
     while (x.probes.length) { const p = x.probes[0]; if (!evalOf(p.fen)) return quick(p.fen, 1, 220); x.probes.shift(); if (p.check) p.check(); }
   }
-  for (const n of A.nodes) if (!evalOf(n.fen)) return quick(n.fen, 2, 400);
-  return null;
+  return rest();
 }
 function pump(){
   if (Eng.job) return;
@@ -1209,8 +1218,8 @@ for (const o of OPENINGS) o.lines.forEach((l, li) => l.plies.forEach((p, i) => {
 
 function renderAn(){
   if (view !== "an") return;
-  const fen = curFen(), n = A.nodes[A.ply], c = new Chess(fen), src = A.source, locked = src && src.locked, e = locked ? null : evalOf(fen);
-  const r = A.ply && !locked ? rate(A.ply) : null, x = A.extra.get(fkey(fen));
+  const fen = curFen(), n = A.nodes[A.ply], c = new Chess(fen), src = A.source, hf = heldFrom(), locked = A.ply >= hf, e = locked ? null : evalOf(fen);
+  const r = A.ply && !locked ? rate(A.ply) : null, x = locked ? undefined : A.extra.get(fkey(fen));
   AB.orient = A.orient;
   const king = c.isCheck() ? Object.keys(parseFen(fen)).find(s => parseFen(fen)[s] === c.turn() + "k") : null;
   const arrows = e && A.arrows && !e.over ? e.lines.slice(0, 3).filter((l, i) => i === 0 || Math.abs(scoreWin(l) - scoreWin(e.lines[0])) < 12).map((l, i) => ({uci: l.pv[0], cls: "a" + (i+1)})).reverse() : [];
@@ -1219,10 +1228,10 @@ function renderAn(){
   // score bar
   const w = e ? evalWin(e) : 50;
   $("evalFill").style.width = w + "%"; $("evalNum").textContent = locked ? "–" : !e ? "…" : e.over ? {w:"1-0", b:"0-1", d:"½-½"}[e.over] : scoreText(e.lines[0]);
-  $("evalText").textContent = locked ? "Engine is off for this game" : Eng.failed ? "The engine didn't start" : !e ? "Thinking…" : e.over ? (e.over === "d" ? "Draw" : colorName(e.over) + " won by checkmate")
+  $("evalText").textContent = locked ? "Too new for the engine" : Eng.failed ? "The engine didn't start" : !e ? "Thinking…" : e.over ? (e.over === "d" ? "Draw" : colorName(e.over) + " won by checkmate")
     : e.lines[0].mate != null ? `${colorName(e.lines[0].mate > 0 ? "w" : "b")} has mate in ${Math.abs(e.lines[0].mate)}` : w > 80 ? "White is winning" : w > 62 ? "White is better" : w > 54 ? "White is slightly better" : w >= 46 ? "The game is level" : w >= 38 ? "Black is slightly better" : w >= 20 ? "Black is better" : "Black is winning";
   // last move
-  $("rating").innerHTML = locked ? `<p>Moves update by themselves. The engine turns on when this game ends. It only runs during a live chess.com game when both players have titles, because engine help in a running game is cheating.</p>`
+  $("rating").innerHTML = locked ? `<p>These are the newest moves. Arrows and ratings follow 2 moves behind, so nobody can use them to cheat in a game they're playing. Tap Follow to go back to them.</p>`
     : !A.ply ? `<p>${colorName(c.turn())} to move. Play a move for either side and it gets rated here.</p>`
     : r ? `<div class="rk k-${r.kind}"><b>${RATE[r.kind][0]}</b><strong>${esc(n.san)}</strong> ${RATE[r.kind][1]}</div><p>${esc(r.why)}</p>` : `<div class="rk"><strong>${esc(n.san)}</strong></div><p>Rating this move…</p>`;
   // best lines
@@ -1236,22 +1245,22 @@ function renderAn(){
     if (d) mt += `<p>${d.first ? `After ${esc(d.first)}, every reply:` : "Every reply:"}</p><ul>` + d.replies.map((q, i) => { const v = i < d.next ? evalOf(q.after) : null; return `<li><b>${esc(q.san)}</b> ${!v ? "…" : v.over ? "" : v.lines[0].mate != null ? esc(numbered(q.after, pvSans(q.after, v.lines[0].pv))) : "holds out longer"}</li>`; }).join("") + "</ul>";
     else if (e.lines[0].mate != null) mt += `<button id="allDef">Show the mate against every reply</button>`;
   }
-  $("mates").innerHTML = mt || `<p class="muted">${locked ? "Off for this game." : "No forced checkmate here."}</p>`; mark("mates", mt);
+  $("mates").innerHTML = mt || `<p class="muted">${locked ? "Not for the newest moves." : "No forced checkmate here."}</p>`; mark("mates", mt);
   // traps
   const bk = locked ? [] : BOOK.get(fen.split(" ").slice(0, 3).join(" ")) || [];
   let tr = (x ? x.traps : []).map(t => t.avoid ? `<p class="warn"><b>Don't play ${esc(t.san)}</b> It looks free, but ${t.line ? "then " + esc(t.line) : "it loses"}${t.mate ? ", with mate" : ""}.</p>` : `<p><b>${esc(t.san)} sets a trap</b> If ${esc(t.bait)}, then ${esc(t.line)}${t.mate ? ", with mate" : ""}.</p>`).join("");
   tr += bk.slice(0, 3).map(q => `<p><b>${esc(q.san)}</b> is in your ${q.o.name} lines: ${esc(q.l.title)}. ${esc(q.note)}</p>`).join("");
-  $("traps").innerHTML = tr || `<p class="muted">${locked ? "Off for this game." : "No traps found in this position."}</p>`; mark("traps", tr);
+  $("traps").innerHTML = tr || `<p class="muted">${locked ? "Not for the newest moves." : "No traps found in this position."}</p>`; mark("traps", tr);
   // move list
   let ml = ""; const first = A.nodes[0].fen.split(" "); let num = +first[5], wt = first[1] === "w";
-  A.nodes.slice(1).forEach((q, i) => { const k = !locked && rate(i + 1); if (wt || i === 0) ml += `<span class="no">${num}${wt ? "." : "..."}</span>`; ml += `<button data-p="${i+1}" class="${i + 1 === A.ply ? "cur" : ""}">${esc(q.san)}${k && !["best","good","forced"].includes(k.kind) ? `<em class="k-${k.kind}">${RATE[k.kind][0]}</em>` : ""}</button>`; if (!wt) num++; wt = !wt; });
+  A.nodes.slice(1).forEach((q, i) => { const k = i + 1 < hf && rate(i + 1); if (wt || i === 0) ml += `<span class="no">${num}${wt ? "." : "..."}</span>`; ml += `<button data-p="${i+1}" class="${i + 1 === A.ply ? "cur" : ""}">${esc(q.san)}${k && !["best","good","forced"].includes(k.kind) ? `<em class="k-${k.kind}">${RATE[k.kind][0]}</em>` : ""}</button>`; if (!wt) num++; wt = !wt; });
   if (ml !== A.ml) { $("anMoves").innerHTML = A.ml = ml; showIn($("anMoves"), $("anMoves").querySelector(".cur")); }
   $("srcBar").hidden = !src; if (src) $("srcText").innerHTML = `<b>${esc(src.title)}</b>${src.live ? ' <em class="live">Live</em>' : ""}`;
   $("backGame").hidden = !(A.game && A.nodes !== A.game);
-  $("toLatest").hidden = !(src && src.live && A.nodes === A.game && A.ply < A.nodes.length - 1);
+  $("toLatest").hidden = !(src && src.live && A.nodes === A.game && A.ply !== edge()); $("toLatest").textContent = src && src.hold ? "Follow" : "Latest";
   $("anStart").disabled = $("anPrev").disabled = !A.ply; $("anNext").disabled = $("anEnd").disabled = A.ply === A.nodes.length - 1;
   $("anArrows").setAttribute("aria-pressed", A.arrows);
-  const sum = !locked && A.game && A.nodes === A.game ? summary() : ""; $("anSummary").innerHTML = sum;
+  const sum = hf === Infinity && A.game && A.nodes === A.game ? summary() : ""; $("anSummary").innerHTML = sum;
 }
 const mark = (tab, on) => document.querySelector(`#anTabs [data-tab=${tab}]`).classList.toggle("has", !!on);
 function setTab(id){ for (const b of $("anTabs").children) { const on = b.dataset.tab === id; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); $(b.dataset.tab).classList.toggle("on", on); } showIn($("anMoves"), $("anMoves").querySelector(".cur")); }
@@ -1273,7 +1282,7 @@ $("mates").onclick = e => {
   A.defences = {first, next: 0, replies: c.moves({verbose: true}).map(m => ({san: m.san, after: m.after}))};
   renderAn(); kick();
 };
-$("anStart").onclick = () => anGo(0); $("anPrev").onclick = () => anGo(A.ply - 1); $("anNext").onclick = () => anGo(A.ply + 1); $("anEnd").onclick = $("toLatest").onclick = () => anGo(A.nodes.length - 1);
+$("anStart").onclick = () => anGo(0); $("anPrev").onclick = () => anGo(A.ply - 1); $("anNext").onclick = () => anGo(A.ply + 1); $("anEnd").onclick = () => anGo(A.nodes.length - 1); $("toLatest").onclick = () => anGo(edge());
 $("anFlip").onclick = () => { A.orient = other(A.orient); renderAn(); };
 $("anArrows").onclick = () => { A.arrows = !A.arrows; renderAn(); };
 $("anNew").onclick = () => { stopFollow(); anLoad([{fen: START_FEN}], 0); };
@@ -1337,15 +1346,16 @@ function tcnMoves(s){ // chess.com packs each move into two characters
   }
   return out;
 }
-let follow = null; // {timer, ok, wait}; wait: a chess.com game that isn't available yet
-function stopFollow(){ if (follow) { clearTimeout(follow.timer); follow = null; } }
+const toApp = m => window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app && window.webkit.messageHandlers.app.postMessage(m);
+let follow = null; // {timer, ok, wait, live}; wait: a chess.com game that isn't available yet; live: the number of a game read off its page
+function stopFollow(){ if (follow) { clearTimeout(follow.timer); if (follow.live) toApp("stoplive"); follow = null; } }
 function showGame(nodes, src, orient){ // first load, or an update of the same live game
-  const same = A.source && A.source.id === src.id && A.game, atEnd = same && A.nodes === A.game && A.ply === A.game.length - 1, grew = same && nodes.length > A.game.length;
-  if (!same) return anLoad(nodes, src.live ? nodes.length - 1 : 0, src, orient);
+  const same = A.source && A.source.id === src.id && A.game, atEnd = same && A.nodes === A.game && A.ply === edge(), grew = same && nodes.length > A.game.length;
+  if (!same) return anLoad(nodes, src.live ? Math.max(0, nodes.length - 1 - (src.hold || 0)) : 0, src, orient);
   const old = A.game, on = A.nodes === old, changed = A.source.live !== src.live; A.source = src;
-  if (!grew && nodes.length === old.length) { if (changed) { renderAn(); kick(); } return; }
+  if (!grew && nodes.length === old.length) { if (changed) { if (atEnd) A.ply = edge(); renderAn(); kick(); } return; }
   let i = 0; while (i < old.length && i < nodes.length && old[i].fen === nodes[i].fen) { nodes[i] = old[i]; i++; }
-  A.game = nodes; if (on) { A.nodes = nodes; A.ply = atEnd ? nodes.length - 1 : Math.min(A.ply, nodes.length - 1); }
+  A.game = nodes; if (on) { A.nodes = nodes; A.ply = atEnd ? edge() : Math.min(A.ply, nodes.length - 1); }
   if (atEnd && grew) anChanged(nodes[A.ply]); else { renderAn(); kick(); }
 }
 function startFollow(load, every){ // load() resolves to true while the game is still going
@@ -1364,6 +1374,7 @@ async function openChesscom(id){
       const m = String(e.message || e), code = (m.match(/HTTP (\d+)/) || [])[1], no = code === "403" || code === "429";
       if (native && !me.ok && !no && code) me.wait = true; // chess.com only hands out finished games, so a running one looks like a wrong number
       if (!alive()) return false;
+      if (window.hasLive && code) { startLive(id); return false; }
       if (me.wait && !no) { followMsg(`Still being played? Tap Watch it live. Come back here when it ends, and the game opens with every move rated. If it's already over, check the number. (Answer ${code || "none"})`); $("fOpen").hidden = false; return "wait"; }
       const why = !native ? "Opening chess.com games by number works in the iPhone app. Browsers block it." : no ? "chess.com refused to send the game. Open it on chess.com, tap Share, copy the PGN and paste it here." : "Couldn't get an answer from chess.com. Check your connection and try again.";
       if (me.wait) { followMsg(why, true); return false; }
@@ -1375,10 +1386,27 @@ async function openChesscom(id){
     if (g.type && g.type !== "chess") throw new Error("That's a chess variant. Only normal chess works here.");
     const h = g.pgnHeaders || {}, ps = Object.values(d.players || {}), who = c => { const p = ps.find(p => p.color === c) || {}; return {t: p.chessTitle || p.title || "", n: p.username || h[c === "white" ? "White" : "Black"] || c, r: p.rating}; }, w = who("white"), b = who("black"), live = g.isFinished === false;
     const name = p => (p.t ? p.t + " " : "") + p.n + (p.r ? ` (${p.r})` : "");
-    showGame(nodesFrom(g.initialSetup || h.FEN || START_FEN, tcnMoves(g.moveList || "")), {id: "cc" + id, title: `${name(w)} v ${name(b)}` + (live ? "" : `, ${h.Result || ""}`), live, locked: live && !(w.t && b.t)});
+    showGame(nodesFrom(g.initialSetup || h.FEN || START_FEN, tcnMoves(g.moveList || "")), {id: "cc" + id, title: `${name(w)} v ${name(b)}` + (live ? "" : `, ${h.Result || ""}`), live, hold: live && !(w.t && b.t) ? HOLD : 0});
     return live;
   }, 6000);
 }
+// The app has the game's page open behind this one and passes on what its board shows.
+function startLive(id){
+  stopFollow(); const me = follow = {live: id}; toApp("live:" + id); followMsg("Opening the live game…");
+  me.timer = setTimeout(() => { followMsg("The live board hasn't appeared yet. Tap Show the page to see if chess.com is asking for something.", true); $("fOpen").textContent = "Show the page"; $("fOpen").hidden = false; }, 15000);
+}
+$("fOpen").addEventListener("click", e => { if (follow && follow.live) { e.preventDefault(); toApp("showlive"); } });
+window.onLive = d => { // {id, moves: [san], over, result, white: {n, t}, black: {n, t}}
+  if (!follow || follow.live !== d.id) return;
+  const src = {id: "cc" + d.id}, same = A.source && A.source.id === src.id && A.game; if (same && d.moves.length < A.game.length - 1) return; // the page is still loading
+  if (!same && view !== "follow") return; // they've moved on to something else
+  const c = new Chess(), nodes = [{fen: START_FEN}];
+  try { for (const s of d.moves) { const m = c.move(s); nodes.push({fen: m.after, san: m.san, uci: m.lan}); } } catch (e) { stopFollow(); return followMsg("I couldn't follow that game. Only normal chess works here.", true); }
+  clearTimeout(follow.timer); followMsg(""); $("fOpen").hidden = true;
+  const name = p => (p.t ? p.t + " " : "") + p.n, live = !d.over;
+  showGame(nodes, {...src, title: `${name(d.white)} v ${name(d.black)}` + (live ? "" : `, ${d.result || ""}`), live, hold: live && !(d.white.t && d.black.t) ? HOLD : 0});
+  if (!live) stopFollow();
+};
 function pgnNodes(pgn){ const c = new Chess(); c.loadPgn(pgn); const v = c.history({verbose: true}); return [{fen: v.length ? v[0].before : c.fen()}].concat(v.map(m => ({fen: m.after, san: m.san, uci: m.lan}))); }
 const pgnTag = (p, t) => (p.match(new RegExp(`\\[${t} "([^"]*)"\\]`)) || [])[1] || "";
 const splitPgns = t => t.split(/\n\s*\n(?=\[Event )/).filter(p => p.includes("[White "));
@@ -1386,10 +1414,10 @@ const pgnTitle = p => { const f = c => [pgnTag(p, c + "Title"), pgnTag(p, c)].fi
 const followMsg = (t, bad) => { $("fMsg").textContent = t; $("fMsg").className = bad ? "bad" : "muted"; };
 $("fForm").onsubmit = async e => {
   e.preventDefault(); const v = $("fInput").value.trim(); if (!v) return;
-  stopFollow(); followMsg("Opening…"); $("fOpen").hidden = true; let id;
+  stopFollow(); followMsg("Opening…"); $("fOpen").hidden = true; $("fOpen").textContent = "Watch it live"; let id;
   try {
     id = v.match(/^\s*(\d{6,})\s*$/) || v.match(/chess\.com\/.*?(\d{6,})/);
-    if (id) { $("fOpen").href = "https://www.chess.com/game/live/" + id[1]; await openChesscom(id[1]); if (follow && follow.wait) return; }
+    if (id) { $("fOpen").href = "https://www.chess.com/game/live/" + id[1]; await openChesscom(id[1]); if (follow && (follow.wait || follow.live)) return; }
     else if (/^[pnbrqk1-8\/]+ [wb] /i.test(v)) { new Chess(v); stopFollow(); anLoad([{fen: v}], 0); }
     else { const n = pgnNodes(v); if (n.length < 2) throw 0; stopFollow(); anLoad(n, 0, {id: "pgn" + Date.now(), title: pgnTag(v, "White") ? pgnTitle(v) : "Pasted game"}); }
     followMsg("");
