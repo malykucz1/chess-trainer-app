@@ -1351,7 +1351,8 @@ function startFollow(load, every){ // load() resolves to true while the game is 
   return tick();
 }
 // Running games are for watching: arrows on the newest move, but not in a game you're playing yourself.
-function saveMe(){ const n = $("fMe").value.trim().replace(/^@/, ""); if ($("fMeBox").hidden || !n) return; $("fMeBox").hidden = true; try { localStorage.setItem("trainer-settings", JSON.stringify({...load("trainer-settings"), me: n})); } catch (e) {} followMsg("Opening the live game…"); }
+function saveMe(){ const n = $("fMe").value.trim().replace(/^@/, ""); if ($("fMeBox").hidden || !n) return; setMe(n); followMsg("Opening the live game…"); }
+function setMe(n){ $("fMeBox").hidden = true; if (load("trainer-settings").me !== n) try { localStorage.setItem("trainer-settings", JSON.stringify({...load("trainer-settings"), me: n})); } catch (e) {} }
 $("fMeOk").onclick = saveMe;
 function mayWatch(...players){
   const me = load("trainer-settings").me;
@@ -1387,8 +1388,9 @@ async function openChesscom(id){
 function startLive(id){
   stopFollow(); const me = follow = {live: id}; toApp("live:" + id); followMsg("Opening the live game…");
   me.timer = setTimeout(() => {
-    followMsg("chess.com only shows running games to people who are signed in. Tap Sign in to chess.com, log in there once, then tap Back to the app. Already signed in? Check the number.", true);
-    $("fOpen").textContent = "Sign in to chess.com"; $("fOpen").hidden = false;
+    if (me.user) followMsg(`You're signed in as ${me.user}, but chess.com isn't showing that game. Check the number.`, true);
+    else followMsg("chess.com only shows running games to people who are signed in. Tap Sign in to chess.com, log in there once, then tap Back to the app. Already signed in? Check the number.", true);
+    $("fOpen").textContent = me.user ? "Show the page" : "Sign in to chess.com"; $("fOpen").hidden = false;
   }, 12000);
 }
 $("fOpen").addEventListener("click", e => {
@@ -1396,8 +1398,10 @@ $("fOpen").addEventListener("click", e => {
   if (follow.shown) { $("fOpen").hidden = true; return startLive(follow.live); } // signed in now: load the game again
   follow.shown = true; toApp("showlive"); followMsg("Signed in? Tap Open the game."); $("fOpen").textContent = "Open the game";
 });
-window.onLive = d => { // {id, moves: [san], over, result, white: {n, t}, black: {n, t}}
-  if (!follow || follow.live !== d.id || !d.moves.length) return; // no moves: chess.com's empty board, which it also shows when you're signed out
+window.onLive = d => { // {id, me: signed-in username or "", moves: [san], over, result, white: {n, t}, black: {n, t}}
+  if (!follow || follow.live !== d.id) return;
+  if (d.me) { follow.user = d.me; setMe(d.me); }
+  if (!d.moves.length) return; // no moves: chess.com's empty board, which it also shows when you're signed out
   const src = {id: "cc" + d.id}, same = A.source && A.source.id === src.id && A.game; if (same && d.moves.length < A.game.length - 1) return; // the page is still loading
   if (!same && view !== "follow") return; // they've moved on to something else
   const c = new Chess(), nodes = [{fen: START_FEN}];
