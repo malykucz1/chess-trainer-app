@@ -5,7 +5,7 @@
 # Swindle Street
 
 **A chess gambit is a con. You give away a pawn, they get greedy, you take the lot.**<br>
-A game that teaches you ten of them. Remembering the moves is how you win.
+A game that teaches you ten of them, and puzzles that get harder as you get better.
 
 Made by **maly**
 
@@ -25,6 +25,19 @@ Every victim on the street is one opening line. Fool them by playing your moves 
 
 <div align="center">
 <img src="images/street.png" width="24%" alt="The street at night, with the casino where the Stafford Gambit is taught"> <img src="images/wall.png" width="24%" alt="The wall with portraits of everyone you've fooled"> <img src="images/boss.png" width="24%" alt="A boss fight against Stockfish with the boss's nerve running out"> <img src="images/paper.png" width="24%" alt="The morning paper after a good night, with the headline Greed blamed, again">
+</div>
+
+## Crack safes, get better
+
+Every safe is a chess puzzle, and there are 9,555 of them. The app finds your level and keeps the next one just hard enough.
+
+- **All mixed up.** Fifteen kinds, from mates and forks to endings, so you have to spot what's there.
+- **Wrong move? It shows you why,** then lets you try again.
+- **The ones you miss come back** later, until you've cracked them three times.
+- **Your own mistakes become puzzles** once you've looked at a finished game.
+
+<div align="center">
+<img src="images/safes.png" width="30%" alt="The safes screen with the player's level on the dial"> <img src="images/puzzle.png" width="30%" alt="A puzzle being solved"> <img src="images/report.png" width="30%" alt="A game report with accuracy, a graph and the moves that mattered">
 </div>
 
 ## The ten gambits
@@ -53,7 +66,8 @@ All 183 lines were checked with Stockfish.
 <img src="images/live.png" width="200" align="right" alt="A live game with arrows for the three best moves">
 
 - **Watch chess.com games live**, with arrows for the best moves.
-- **Review a finished game.** Every move gets a rating and a reason.
+- **Get a report on a finished game.** Type its chess.com number, or take a photo of it. You get accuracy, the moves that mattered and why, and your slips to fix.
+- **Follow chess.com players.** Their ratings, the openings they play, and a report on any of their finished games.
 - **Analysis board** with Stockfish running on the phone.
 - **Scan a board** from a screen or a book with the camera. Real 3D pieces don't work.
 - **Pro events** from Lichess.
@@ -77,6 +91,7 @@ The iPhone app checks `version.json` here. If the number is higher than its own,
 | Engine | [Stockfish.js 19](https://github.com/nmrugg/stockfish.js), unchanged | [GPL v3](licences/stockfish-GPLv3.txt) |
 | Chess rules | [chess.js](https://github.com/jhlywa/chess.js), Jeff Hlywa | [BSD-2](licences/chess.js-BSD.txt) |
 | Pieces | Colin M.L. Burnett | GPL v2+ / CC BY-SA 3.0 |
+| Puzzles | [Lichess puzzle database](https://database.lichess.org/#puzzles) | CC0 |
 | Piece sounds | Enigmahack, from [Lichess](https://github.com/lichess-org/lila/tree/master/public/sound/sfx) | AGPL v3+ |
 | Fonts | Bowlby One, Barlow Semi Condensed | SIL OFL, in [`licences`](licences) |
 | Game counts | [Lichess open database](https://database.lichess.org) | CC0 |
